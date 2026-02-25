@@ -196,6 +196,49 @@ Response
 +------------+-----------------------------------+----------------------------------+
 
 
+Set Basic Data
+--------------
+
+Example packets
+^^^^^^^^^^^^^^^
+::
+
+    > 0F-63-00-00-01-00-00-2A-F8-00-00-00-00-00-00-00-00-00-00-95  writeBasicData()
+    < 0F-63-01-F0-FF-FF-00-00-00-00-00-00-00-00-00-00-00-00-00-61
+
+Request
+^^^^^^^
+
++------------+--------------------------------------------------------+-----------------------------------------+
+| Byte Index | Example packet (hex)                                   | Description                             |
++============+========================================================+=========================================+
+| 0          | ``0F``                                                 | Packet start byte, always 0x0F          |
++------------+--------------------------------------------------------+-----------------------------------------+
+| 1          | ``63``                                                 | Command (0x63 = 99)                     |
++------------+--------------------------------------------------------+-----------------------------------------+
+| 2-18       | ``00-00-01-00-00-2A-F8-00-00-00-00-00-00-00-00-00-00`` | See "Get Basic Data" response byte 2-18.|
++------------+--------------------------------------------------------+-----------------------------------------+
+| 19         | ``95``                                                 | Checksum (sum of previous bytes)        |
++------------+--------------------------------------------------------+-----------------------------------------+
+
+Response
+^^^^^^^^
+
++------------+--------------------------------------------+------------------------------------+
+| Byte Index | Example packet (hex)                       | Description                        |
++============+============================================+====================================+
+| 0          | ``0F``                                     | Packet start byte, always 0x0F     |
++------------+--------------------------------------------+------------------------------------+
+| 1          | ``63``                                     | Command (0x63 = 99)                |
++------------+--------------------------------------------+------------------------------------+
+| 2-5        | ``01-F0-FF-FF``                            | Unknown                            |
++------------+--------------------------------------------+------------------------------------+
+| 6-18       | ``00-00-00-00-00-00-00-00-00-00-00-00-00`` | Empty                              |
++------------+--------------------------------------------+------------------------------------+
+| 19         | ``61``                                     | Checksum (sum of previous bytes)   |
++------------+--------------------------------------------+------------------------------------+
+
+
 Get Channel Data
 ----------------
 
@@ -361,6 +404,7 @@ Response
 
 .. note::
     This is the only known command with a multi-packet response messages. The response will always be 246 bytes long.
+    The sampling interval increases during charging/discharging (1, 2, 4, 8, 16, 32, 64, ...) and the curve is downsampled (refilling the upper 60 values with zeroes).
 
 +------------+---------------------------+----------------------------------+
 | Byte Index | Example packet (hex)      | Description                      |
@@ -371,7 +415,7 @@ Response
 +------------+---------------------------+----------------------------------+
 | 2          | ``00``                    | Channel (between 0 and 3)        |
 +------------+---------------------------+----------------------------------+
-| 3-4        | ``00-20``                 | Time?                            |
+| 3-4        | ``00-20``                 | Sampling interval in seconds     |
 +------------+---------------------------+----------------------------------+
 || 5-244     || ``10-5C-10-62-10-68``... || 120 measurements (mV)           |
 ||           ||                          || 0x105C = 4188 mV = 4.188 V      |
@@ -456,7 +500,7 @@ Request
 
 .. note::
     Stoping does not clear slot memory (even if a local program was running). Can be restarted by Start Charging (0x05).
-	
+
 +------------+-----------------------------------------------------+------------------------------------+
 | Byte Index | Example packet (hex)                                | Description                        |
 +============+=====================================================+====================================+
@@ -515,8 +559,10 @@ Example packets
     If stopped, it can NOT be reactivated by button click on the charger (the currently shown program # will be loaded and started).
     Stop the currently running program with "Stop Charging" (0xFE) before writing a program. BleApp waits 200ms after stop.
     Start the program with "Start Charging" (0x05) after writing the program. BleApp waits 30ms (or 1 connection interval) before start.
-    Unknown if trickle_time and temperature_unit are available (cant be changed in BleApp, maybe just sent as 0).
-
+    Limits are taken mostly from BleApp/Charger.
+    No temperature_unit in program. Use "Get Basic Data" (0x61) to get temperature unit.
+    Probably no trickle_time in program (or the BleApp does not use it).
+    Eneloop "MODEL" has no own field: it changes capacity and current limits.
 +------------+--------------------------------+----------------------------------------------------+
 | Byte Index | Example packet (hex)           | Description                                        |
 +============+================================+====================================================+
@@ -551,7 +597,7 @@ Example packets
 +------------+--------------------------------+----------------------------------------------------+
 || 5-6       || ``07-D0``                     || Capacity (mAh)                                    |
 ||           ||                               || 0 = unlimited                                     |
-||           ||                               || 1-50000 = limit for charging and discharging      |
+||           ||                               || 1..50000 = limit for charging and discharging     |
 ||           ||                               || if cycling: applied to charging and discharging   |
 ||           ||                               || example: 0x07D0 = 2000 mAh                        |
 +------------+--------------------------------+----------------------------------------------------+
@@ -561,7 +607,7 @@ Example packets
 || 9-10      || ``01-FE``                     || Discharge Current (mA)                            |
 ||           ||                               || 50..2000                                          |
 +------------+--------------------------------+----------------------------------------------------+
-|| 11-12     || ``10-68``                     || Charge End Voltage (mV)                           |
+|| 11-12     || ``10-68``                     || Charge End Voltage or Storage Voltage (mV)        |
 ||           ||                               || 1650..4400 (battery type and mode dependent)      |
 +------------+--------------------------------+----------------------------------------------------+
 || 13-14     || ``0E-42``                     || Discharge Cut Voltage (mV)                        |
@@ -572,14 +618,14 @@ Example packets
 ||           ||                               || charge_current = disabled                         |
 +------------+--------------------------------+----------------------------------------------------+
 || 17-18     || ``00-50``                     || Discharge Reduce Current (mA)                     |
-||           ||                               || 1..(discharge_current-1)                          |
+||           ||                               || 0..(discharge_current-1)                          |
 ||           ||                               || discharge_current = disabled                      |
 +------------+--------------------------------+----------------------------------------------------+
 || 19        || ``EF``                        || Charge Resting Time (minutes)                     |
 ||           ||                               || 0..240                                            |
 +------------+--------------------------------+----------------------------------------------------+
 || 20        || ``05``                        || Number Cycle                                      |
-||           ||                               || 1-99 (BtApp sets 1 for charge and discharge)      |
+||           ||                               || 1-99 (BleApp sets 1 for charge and discharge)     |
 ||           ||                               || 0 also accepted for charge or discharge           |
 +------------+--------------------------------+----------------------------------------------------+
 || 21        || ``00``                        || Cycle Mode                                        |
@@ -594,10 +640,10 @@ Example packets
 +------------+--------------------------------+----------------------------------------------------+
 || 24-25     || ``10-36``                     || Restart Voltage (mV)                              |
 ||           ||                               || 0 = disabled, 3980..4180 for LiIon, ...           |
-||           ||                               || Set 0 if Trickle Current is not 0                 |
+||           ||                               || Set it to 0 if Trickle Current is not 0           |
 +------------+--------------------------------+----------------------------------------------------+
-|| 26        || ``2D``                        || Cut Temperature (°C)                              |
-||           ||                               || 0 = disabled, 20..70                              |
+|| 26        || ``2D``                        || Cut Temperature (°C or °F, system set. dependent) |
+||           ||                               || 0 = disabled, 20..70 °C or 68-158 °F              |
 +------------+--------------------------------+----------------------------------------------------+
 || 27-28     || ``05-A0``                     || Cut Time (minutes)                                |
 ||           ||                               || 0 = disabled, 1..1440                             |
@@ -628,4 +674,5 @@ Response
 +------------+--------------------------------------------+------------------------------------+
 | 19         | ``0F``                                     | Checksum (sum of previous bytes)   |
 +------------+--------------------------------------------+------------------------------------+
+
 
